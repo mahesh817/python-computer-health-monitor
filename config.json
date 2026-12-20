@@ -1,0 +1,16 @@
+{
+  "disk_path": ".",
+  "warn_free_percent": 20,
+  "min_free_percent": 10,
+  "folders": [
+    "."
+  ],
+  "warn_folder_mb": 250,
+  "max_folder_mb": 500,
+  "warn_file_mb": 50,
+  "max_file_mb": 100,
+  "backup_folder": ".",
+  "warn_backup_age_days": 7,
+  "fail_backup_age_days": 30,
+  "history_limit": 50
+}
