@@ -61,6 +61,20 @@ Relative paths in `config.json` resolve relative to the directory containing `co
 
 `history.json` and `health_log.txt` are created beside the scripts when you run them and are excluded from Git because they contain machine-specific measurements.
 
+## Screenshots
+
+### Normal Run (`OK`)
+
+![Normal run showing all checks OK](screenshots/01-health-check-ok.png)
+
+### Thresholds Crossed via `config.json` (`FAIL`, `WARN`, `OK`)
+
+![Run with tighter thresholds in config.json showing FAIL, WARN, and OK](screenshots/02-health-check-warn-fail.png)
+
+### History Summary (`--summary`)
+
+![Summary output showing failure, warning, and OK counts from history.json](screenshots/03-health-check-summary.png)
+
 ## Adding a New Check
 
 Every `Check` subclass in `checks.py` is discovered automatically by `build_checks(config)`, so adding a new check never requires editing `main.py`:
