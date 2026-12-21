@@ -1,13 +1,19 @@
 """Run configured health checks, print coloured results, and track run history."""
 
 import argparse
+import csv
 import json
 import os
 import sys
 from datetime import datetime
 
-from checks import build_checks
-from config import DEFAULT_HISTORY_LIMIT, DEFAULT_HISTORY_PATH, load_config
+from checks import WebsiteCheck, build_checks
+from config import (
+    DEFAULT_HISTORY_LIMIT,
+    DEFAULT_HISTORY_PATH,
+    DEFAULT_UPTIME_CSV_PATH,
+    load_config,
+)
 
 
 STATUS_COLORS = {
@@ -61,6 +67,92 @@ def save_run(results, timestamp, history_path=DEFAULT_HISTORY_PATH, max_entries=
         json.dump(history, history_file, indent=2)
 
     return len(history)
+
+
+UPTIME_CSV_HEADERS = ["timestamp", "url", "status_code", "response_ms", "status"]
+
+
+def append_uptime_csv(checks, timestamp, csv_path=DEFAULT_UPTIME_CSV_PATH):
+    """Append WebsiteCheck results to uptime.csv and return rows written."""
+    rows = []
+    for check in checks:
+        if isinstance(check, WebsiteCheck):
+            row = check.to_csv_row(timestamp)
+            if row is not None:
+                rows.append(row)
+
+    if not rows:
+        return 0
+
+    needs_header = not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
+    with open(csv_path, "a", newline="", encoding="utf-8") as csv_file:
+        writer = csv.writer(csv_file)
+        if needs_header:
+            writer.writerow(UPTIME_CSV_HEADERS)
+        writer.writerows(rows)
+
+    return len(rows)
+
+
+def print_uptime_report(csv_path=DEFAULT_UPTIME_CSV_PATH, use_color=True):
+    """Read uptime.csv and print uptime percentage and average response time per site."""
+    if not os.path.exists(csv_path):
+        print("No uptime data found yet. Run 'python3 main.py' first to record checks.")
+        return
+
+    stats_by_url = {}
+    with open(csv_path, "r", newline="", encoding="utf-8") as csv_file:
+        reader = csv.DictReader(csv_file)
+        for row in reader:
+            url = (row.get("url") or "").strip()
+            if not url:
+                continue
+            entry = stats_by_url.setdefault(
+                url, {"total": 0, "up": 0, "ms_total": 0.0, "ms_count": 0}
+            )
+            entry["total"] += 1
+            if row.get("status") in ("OK", "WARN"):
+                entry["up"] += 1
+            try:
+                entry["ms_total"] += float(row.get("response_ms", ""))
+                entry["ms_count"] += 1
+            except ValueError:
+                pass
+
+    if not stats_by_url:
+        print("No uptime rows recorded in uptime.csv yet.")
+        return
+
+    print("\nWebsite Uptime Report (from uptime.csv)")
+    print("-" * 76)
+
+    url_width = max(len(url) for url in stats_by_url)
+    ordered = sorted(
+        stats_by_url.items(),
+        key=lambda item: (item[1]["up"] / item[1]["total"], item[0]),
+    )
+    for url, entry in ordered:
+        total = entry["total"]
+        up = entry["up"]
+        uptime_pct = (up / total) * 100.0 if total else 0.0
+        avg_ms = (
+            entry["ms_total"] / entry["ms_count"] if entry["ms_count"] else 0.0
+        )
+
+        if uptime_pct == 100.0:
+            status = "OK"
+        elif uptime_pct == 0.0:
+            status = "FAIL"
+        else:
+            status = "WARN"
+
+        line = (
+            f"{url:<{url_width}} : {uptime_pct:5.1f}% uptime "
+            f"({up}/{total} up) | avg {avg_ms:.1f} ms"
+        )
+        print(colorize(line, status, use_color=use_color))
+
+    print("-" * 76 + "\n")
 
 
 def print_results(results, timestamp, use_color=True):
@@ -135,12 +227,18 @@ def print_summary(history_path=DEFAULT_HISTORY_PATH, use_color=True):
 def parse_args(argv=None):
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Run system health checks configured in config.json."
+        description="Run system and website health checks configured in config.json."
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--summary",
         action="store_true",
         help="Read history.json and print how many times each check failed.",
+    )
+    mode.add_argument(
+        "--report",
+        action="store_true",
+        help="Read uptime.csv and print uptime percentage and average response time per site.",
     )
     return parser.parse_args(argv)
 
@@ -155,6 +253,9 @@ def main(argv=None):
     try:
         if args.summary:
             print_summary(DEFAULT_HISTORY_PATH, use_color=use_color)
+            return 0
+        if args.report:
+            print_uptime_report(DEFAULT_UPTIME_CSV_PATH, use_color=use_color)
             return 0
 
         config = load_config()
@@ -171,7 +272,13 @@ def main(argv=None):
             history_path=DEFAULT_HISTORY_PATH,
             max_entries=history_limit,
         )
-        print(f"Saved run to history.json ({total_entries}/{history_limit} entries)\n")
+        csv_rows = append_uptime_csv(
+            checks, timestamp, csv_path=DEFAULT_UPTIME_CSV_PATH
+        )
+        print(f"Saved run to history.json ({total_entries}/{history_limit} entries)")
+        if csv_rows:
+            print(f"Appended {csv_rows} website check(s) to uptime.csv")
+        print()
         return 0
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

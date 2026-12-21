@@ -1,6 +1,6 @@
 # Python Computer Health Monitor
 
-A beginner-friendly Python monitoring tool using only the Python standard library. It checks disk space, folder size, largest files, and backup freshness, returning coloured `OK`, `WARN`, or `FAIL` results driven by `config.json`.
+A Python system and website monitoring tool. It checks disk space, folder size, largest files, backup freshness, and website availability/latency, returning coloured `OK`, `WARN`, or `FAIL` results driven by `config.json`.
 
 ## What It Checks
 
@@ -8,6 +8,7 @@ A beginner-friendly Python monitoring tool using only the Python standard librar
 - **FolderSizeCheck** — Total size of each watched folder against `warn_folder_mb` and `max_folder_mb`
 - **LargeFileCheck** — Largest accessible file in each watched folder against `warn_file_mb` and `max_file_mb`
 - **FileAgeCheck** — Warns if `backup_folder` has no files newer than `warn_backup_age_days` (default `7` days) and fails past `fail_backup_age_days`
+- **WebsiteCheck** — Sends HTTP `GET` requests with `requests` and a timeout, returning `OK` for fast 2xx responses, `WARN` when slower than `warn_response_ms`, and `FAIL` for non-2xx status codes, missing `expected_text`, timeouts, connection failures, or request errors
 
 Every check returns the same dictionary shape:
 
@@ -17,19 +18,24 @@ Every check returns the same dictionary shape:
 
 ## Requirements
 
-Python 3. No third-party packages are needed.
+Python 3 and `requests`:
+
+```bash
+pip install -r requirements.txt
+```
 
 ## Project Structure
 
-- `config.json` — Thresholds and watched folders (edit this without touching Python code)
+- `config.json` — Thresholds, watched folders, and website URLs (edit without touching Python code)
 - `config.py` — Loads and validates `config.json` and resolves relative paths and `~`
 - `checks.py` — Base class `Check` and check subclasses (auto-discovered via `build_checks()`)
-- `main.py` — Runs checks, prints ANSI-coloured results, saves `history.json`, and supports `--summary`
+- `main.py` — Runs checks, prints ANSI-coloured results, saves `history.json` and `uptime.csv`, and supports `--summary` / `--report`
+- `requirements.txt` — Python dependencies (`requests`)
 - `monitor.py` — Original Week 1 interactive report script
 
 ## Usage
 
-Run all configured checks:
+Run all configured system and website checks:
 
 ```bash
 python3 main.py
@@ -39,6 +45,12 @@ Show how many times each check failed across saved runs in `history.json`:
 
 ```bash
 python3 main.py --summary
+```
+
+Show uptime percentage and average response time per website from `uptime.csv`:
+
+```bash
+python3 main.py --report
 ```
 
 On Windows, ANSI colour support is enabled automatically via `os.system("")`. Set `NO_COLOR=1` to disable ANSI colours.
@@ -56,10 +68,13 @@ On Windows, ANSI colour support is enabled automatically via `os.system("")`. Se
 | `backup_folder` | Folder checked by `FileAgeCheck` (set to `""` to skip) |
 | `warn_backup_age_days` / `fail_backup_age_days` | Days since the newest file before `WARN` / `FAIL` |
 | `history_limit` | Maximum number of runs kept in `history.json` (default `50`) |
+| `request_timeout_seconds` | HTTP request timeout in seconds for `WebsiteCheck` (default `5`) |
+| `warn_response_ms` | Response time in ms above which a 2xx response returns `WARN` (default `1500`) |
+| `sites` | List of URL strings or `{"url": "...", "expected_text": "..."}` objects to check |
 
 Relative paths in `config.json` resolve relative to the directory containing `config.json`.
 
-`history.json` and `health_log.txt` are created beside the scripts when you run them and are excluded from Git because they contain machine-specific measurements.
+`history.json`, `uptime.csv`, and `health_log.txt` are created beside the scripts when you run them and are excluded from Git because they contain machine-specific measurements.
 
 ## Screenshots
 

@@ -3,8 +3,17 @@
 import os
 import shutil
 import time
+import warnings
 
-from config import BASE_DIR, resolve_path
+warnings.filterwarnings("ignore", message="urllib3 v2 only supports OpenSSL")
+import requests
+
+from config import (
+    BASE_DIR,
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    DEFAULT_WARN_RESPONSE_MS,
+    resolve_path,
+)
 
 
 BYTES_PER_MB = 1024 ** 2
@@ -301,6 +310,146 @@ class FileAgeCheck(Check):
         rel_path = os.path.relpath(newest_path, self.resolved_path)
         limits = _format_thresholds(">", self.warn_age_days, self.fail_age_days, "d")
         detail = f"newest file {rel_path} is {age_days:.1f} days old ({limits})"
+        return self.make_result(status, detail)
+
+
+def _clean_connection_error(exc):
+    """Turn a verbose requests ConnectionError into a short, readable reason."""
+    text = str(exc)
+    if any(
+        marker in text
+        for marker in (
+            "NameResolutionError",
+            "nodename nor servname",
+            "Name or service not known",
+            "getaddrinfo failed",
+        )
+    ):
+        return "Connection failed: could not resolve hostname"
+    if "ConnectionRefusedError" in text or "Connection refused" in text:
+        return "Connection failed: connection refused"
+    if "SSLError" in text:
+        return "Connection failed: SSL/TLS error"
+    first_line = text.splitlines()[0] if text else "host unreachable"
+    return f"Connection failed: {first_line[:120]}"
+
+
+class WebsiteCheck(Check):
+    """Check whether a website responds with 2xx within the response-time limit."""
+
+    USER_AGENT = "python-computer-health-monitor/1.0"
+
+    def __init__(
+        self,
+        url,
+        timeout_seconds=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        warn_response_ms=DEFAULT_WARN_RESPONSE_MS,
+        expected_text="",
+    ):
+        super().__init__(f"Website ({url})")
+        self.url = url
+        self.timeout_seconds = timeout_seconds
+        self.warn_response_ms = warn_response_ms
+        self.expected_text = expected_text or ""
+        self.last_record = None
+
+    @classmethod
+    def from_config(cls, config):
+        sites = config.get("sites", [])
+        timeout_seconds = config.get(
+            "request_timeout_seconds", DEFAULT_REQUEST_TIMEOUT_SECONDS
+        )
+        warn_response_ms = config.get("warn_response_ms", DEFAULT_WARN_RESPONSE_MS)
+
+        checks = []
+        for entry in sites:
+            if isinstance(entry, str):
+                url = entry.strip()
+                expected_text = ""
+            else:
+                url = entry["url"].strip()
+                expected_text = entry.get("expected_text") or ""
+            checks.append(
+                cls(
+                    url=url,
+                    timeout_seconds=timeout_seconds,
+                    warn_response_ms=warn_response_ms,
+                    expected_text=expected_text,
+                )
+            )
+        return checks
+
+    def to_csv_row(self, timestamp):
+        """Return [timestamp, url, status_code, response_ms, status] for uptime.csv."""
+        if self.last_record is None:
+            return None
+        code = self.last_record["status_code"]
+        return [
+            timestamp,
+            self.last_record["url"],
+            "" if code is None else code,
+            f"{self.last_record['response_ms']:.1f}",
+            self.last_record["status"],
+        ]
+
+    def run(self):
+        start = time.perf_counter()
+        status_code = None
+
+        try:
+            response = requests.get(
+                self.url,
+                timeout=self.timeout_seconds,
+                headers={"User-Agent": self.USER_AGENT},
+            )
+            response_ms = (time.perf_counter() - start) * 1000.0
+            status_code = response.status_code
+
+            if not (200 <= status_code < 300):
+                status = "FAIL"
+                reason = response.reason or "HTTP error"
+                detail = f"HTTP {status_code} {reason} ({response_ms:.0f} ms)"
+            elif self.expected_text and self.expected_text not in response.text:
+                status = "FAIL"
+                detail = (
+                    f"HTTP {status_code}, missing expected text "
+                    f"'{self.expected_text}' ({response_ms:.0f} ms)"
+                )
+            elif (
+                self.warn_response_ms is not None
+                and response_ms > self.warn_response_ms
+            ):
+                status = "WARN"
+                detail = (
+                    f"HTTP {status_code} slow ({response_ms:.0f} ms, "
+                    f"warn >{self.warn_response_ms:g} ms)"
+                )
+            else:
+                status = "OK"
+                detail = f"HTTP {status_code} ({response_ms:.0f} ms)"
+
+        except requests.exceptions.Timeout:
+            response_ms = (time.perf_counter() - start) * 1000.0
+            status = "FAIL"
+            detail = f"Timed out after {self.timeout_seconds:g}s ({response_ms:.0f} ms)"
+
+        except requests.exceptions.ConnectionError as exc:
+            response_ms = (time.perf_counter() - start) * 1000.0
+            status = "FAIL"
+            detail = f"{_clean_connection_error(exc)} ({response_ms:.0f} ms)"
+
+        except requests.exceptions.RequestException as exc:
+            response_ms = (time.perf_counter() - start) * 1000.0
+            status_code = getattr(exc.response, "status_code", None)
+            status = "FAIL"
+            detail = f"Request failed: {exc}"
+
+        self.last_record = {
+            "url": self.url,
+            "status_code": status_code,
+            "response_ms": round(response_ms, 1),
+            "status": status,
+        }
         return self.make_result(status, detail)
 
 

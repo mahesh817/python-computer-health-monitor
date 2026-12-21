@@ -1,4 +1,5 @@
 health_log.txt
 history.json
+uptime.csv
 __pycache__/
 *.py[cod]

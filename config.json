@@ -12,5 +12,30 @@
   "backup_folder": ".",
   "warn_backup_age_days": 7,
   "fail_backup_age_days": 30,
-  "history_limit": 50
+  "history_limit": 50,
+  "request_timeout_seconds": 5,
+  "warn_response_ms": 1500,
+  "sites": [
+    {
+      "url": "https://example.com",
+      "expected_text": "Example Domain"
+    },
+    {
+      "url": "https://www.python.org",
+      "expected_text": "Python"
+    },
+    {
+      "url": "https://pypi.org",
+      "expected_text": "PyPI"
+    },
+    {
+      "url": "https://docs.python.org/3/",
+      "expected_text": "Python"
+    },
+    {
+      "url": "https://www.iana.org",
+      "expected_text": "IANA"
+    },
+    "https://does-not-exist-health-check.invalid"
+  ]
 }
