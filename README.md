@@ -78,15 +78,23 @@ Relative paths in `config.json` resolve relative to the directory containing `co
 
 ## Screenshots
 
-### Normal Run (`OK`)
+### Website & System Monitoring (`python3 main.py`)
+
+![Combined system and website monitoring run](screenshots/04-website-monitoring-run.png)
+
+### HTTP Status Codes, Slow Warning & Network Errors
+
+![Website checks showing 200 OK, slow WARN, 404, missing text, timeout, and connection refused](screenshots/05-website-error-cases.png)
+
+### Uptime CSV Report (`python3 main.py --report`)
+
+![Uptime percentage and average response time report from uptime.csv](screenshots/06-uptime-csv-report.png)
+
+### Week 2 Thresholds & History Summary (`--summary`)
 
 ![Normal run showing all checks OK](screenshots/01-health-check-ok.png)
 
-### Thresholds Crossed via `config.json` (`FAIL`, `WARN`, `OK`)
-
 ![Run with tighter thresholds in config.json showing FAIL, WARN, and OK](screenshots/02-health-check-warn-fail.png)
-
-### History Summary (`--summary`)
 
 ![Summary output showing failure, warning, and OK counts from history.json](screenshots/03-health-check-summary.png)
 
